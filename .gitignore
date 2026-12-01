@@ -1,0 +1,14 @@
+# Configuração local e segredos
+/app/config.php
+.env
+
+# Logs e artefatos de execução
+/storage/logs/*
+!/storage/logs/.gitkeep
+*.log
+
+# Sistema operacional e editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
