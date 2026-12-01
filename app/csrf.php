@@ -23,6 +23,14 @@ function csrf_field(): string
     return '<input type="hidden" name="_csrf" value="' . e(csrf_token()) . '">';
 }
 
+/**
+ * Gera um novo token após mudança de privilégio (login/logout).
+ */
+function csrf_rotate(): void
+{
+    $_SESSION['_csrf_token'] = bin2hex(random_bytes(32));
+}
+
 function csrf_verify(): void
 {
     $token = $_POST['_csrf'] ?? '';

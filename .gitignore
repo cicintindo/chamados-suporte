@@ -7,8 +7,15 @@
 !/storage/logs/.gitkeep
 *.log
 
+# Limitação de tentativas (runtime)
+/storage/ratelimit/*
+!/storage/ratelimit/.gitkeep
+
 # Sistema operacional e editores
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
+
+# Material da atividade (não pertence ao projeto)
+/AF.pdf

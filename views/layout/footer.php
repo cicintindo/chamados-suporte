@@ -6,5 +6,7 @@
             <p class="muted">Projeto acadêmico com dados fictícios.</p>
         </div>
     </footer>
+
+    <script src="/assets/app.js" defer></script>
 </body>
 </html>

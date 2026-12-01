@@ -78,3 +78,18 @@ function is_duplicate_email_error(PDOException $exception): bool
     return (int) $driverCode === 1062
         || str_contains($exception->getMessage(), 'Duplicate entry');
 }
+
+/**
+ * Atualiza o hash quando o algoritmo/custo padrão muda.
+ */
+function update_user_password_hash(PDO $pdo, int $userId, string $password): void
+{
+    $hash = password_hash($password, PASSWORD_DEFAULT);
+
+    if (!is_string($hash) || $hash === '') {
+        return;
+    }
+
+    $stmt = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+    $stmt->execute([$hash, $userId]);
+}

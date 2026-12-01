@@ -28,7 +28,14 @@ $currentUser = current_user();
         <nav class="site-nav" aria-label="Navegação principal">
             <?php if ($currentUser !== null): ?>
                 <a href="<?= e(dashboard_path()) ?>">Painel</a>
+                <?php if (is_employee()): ?>
+                    <a href="/tickets/create.php">Novo chamado</a>
+                <?php endif; ?>
                 <span class="nav-user"><?= e($currentUser['nome']) ?></span>
+                <form method="post" action="/logout.php" class="nav-logout">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="btn btn-small btn-secondary">Sair</button>
+                </form>
             <?php else: ?>
                 <a href="/login.php">Entrar</a>
                 <a class="btn btn-small btn-primary" href="/register.php">Criar conta</a>

@@ -50,15 +50,47 @@ function str_length(string $value): int
 
 /**
  * Redireciona para uma rota interna e encerra a requisição.
+ *
+ * Aceita apenas caminhos locais: destinos absolutos e protocol-relative
+ * (`//host`) são descartados para evitar open redirect.
  */
 function redirect(string $location): never
 {
-    if ($location === '' || preg_match('/[\r\n]/', $location) === 1) {
+    $isInternal = $location !== ''
+        && $location[0] === '/'
+        && !str_starts_with($location, '//')
+        && preg_match('/[\r\n]/', $location) !== 1;
+
+    if (!$isInternal) {
         $location = '/';
     }
 
     header('Location: ' . $location, true, 302);
     exit;
+}
+
+/**
+ * Formata uma data do banco (Y-m-d H:i:s) para exibição.
+ */
+function format_datetime(?string $value, string $format = 'd/m/Y H:i'): string
+{
+    if ($value === null || $value === '') {
+        return '—';
+    }
+
+    try {
+        return (new DateTimeImmutable($value))->format($format);
+    } catch (Throwable) {
+        return '—';
+    }
+}
+
+/**
+ * Mantém o valor selecionado em <option>/<input> de formulários.
+ */
+function selected(string $current, string $expected): string
+{
+    return $current === $expected ? ' selected' : '';
 }
 
 /**

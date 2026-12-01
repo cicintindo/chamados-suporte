@@ -34,7 +34,8 @@ if (PHP_SAPI !== 'cli') {
     header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
     header(
         "Content-Security-Policy: default-src 'self'; base-uri 'self'; form-action 'self'; "
-        . "frame-ancestors 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'"
+        . "frame-ancestors 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; "
+        . "manifest-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'"
     );
     header('Cache-Control: no-store, private');
 }
@@ -87,8 +88,10 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
 
 require_once BASE_PATH . '/app/db.php';
 require_once BASE_PATH . '/app/csrf.php';
+require_once BASE_PATH . '/app/security.php';
 require_once BASE_PATH . '/app/validation.php';
 require_once BASE_PATH . '/app/users.php';
+require_once BASE_PATH . '/app/tickets.php';
 require_once BASE_PATH . '/app/auth.php';
 
 set_exception_handler(static function (Throwable $exception): void {

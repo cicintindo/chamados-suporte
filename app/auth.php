@@ -3,22 +3,81 @@
 declare(strict_types=1);
 
 /**
- * Identidade e autorização centralizadas.
+ * Identidade, sessão e autorização centralizadas.
  *
  * A sessão guarda apenas o user_id. O perfil é sempre recarregado do banco,
  * evitando que um dado antigo ou manipulado na sessão conceda privilégio.
  */
 
-function current_user(): ?array
-{
-    static $loaded = false;
-    static $user = null;
+const SESSION_IDLE_TIMEOUT = 1800;      // 30 minutos sem atividade
+const SESSION_ABSOLUTE_TIMEOUT = 28800; // 8 horas desde a autenticação
 
-    if ($loaded) {
-        return $user;
+/**
+ * Encerra a sessão atual e remove o cookie.
+ */
+function destroy_session(): void
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION = [];
+
+        if (ini_get('session.use_cookies') === '1') {
+            $params = session_get_cookie_params();
+
+            setcookie(session_name(), '', [
+                'expires' => time() - 42000,
+                'path' => $params['path'] !== '' ? $params['path'] : '/',
+                'domain' => $params['domain'] ?? '',
+                'secure' => (bool) ($params['secure'] ?? false),
+                'httponly' => (bool) ($params['httponly'] ?? true),
+                'samesite' => 'Lax',
+            ]);
+        }
+
+        session_destroy();
+    }
+}
+
+/**
+ * Indica se a sessão autenticada expirou por inatividade ou limite absoluto.
+ */
+function session_expired(): bool
+{
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return false;
     }
 
-    $loaded = true;
+    $now = time();
+    $last = $_SESSION['_last_activity'] ?? null;
+    $started = $_SESSION['_session_started'] ?? null;
+
+    if (is_int($last) && ($now - $last) > SESSION_IDLE_TIMEOUT) {
+        return true;
+    }
+
+    return is_int($started) && ($now - $started) > SESSION_ABSOLUTE_TIMEOUT;
+}
+
+/**
+ * Marca atividade autenticada na sessão.
+ */
+function session_touch(): void
+{
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return;
+    }
+
+    $_SESSION['_last_activity'] = time();
+
+    if (!isset($_SESSION['_session_started']) || !is_int($_SESSION['_session_started'])) {
+        $_SESSION['_session_started'] = time();
+    }
+}
+
+function current_user(): ?array
+{
+    if (array_key_exists('_current_user', $GLOBALS)) {
+        return $GLOBALS['_current_user'];
+    }
 
     $userId = $_SESSION['user_id'] ?? null;
 
@@ -27,17 +86,34 @@ function current_user(): ?array
     }
 
     if (!is_int($userId) || $userId <= 0) {
-        return null;
+        return $GLOBALS['_current_user'] = null;
+    }
+
+    if (session_expired()) {
+        destroy_session();
+
+        return $GLOBALS['_current_user'] = null;
     }
 
     $user = find_user_by_id(db(), $userId);
 
     if ($user === null) {
         unset($_SESSION['user_id']);
-        return null;
+
+        return $GLOBALS['_current_user'] = null;
     }
 
-    return $user;
+    session_touch();
+
+    return $GLOBALS['_current_user'] = $user;
+}
+
+/**
+ * Descarta o cache em memória após login/logout na mesma requisição.
+ */
+function reset_current_user(): void
+{
+    unset($GLOBALS['_current_user']);
 }
 
 function is_authenticated(): bool
