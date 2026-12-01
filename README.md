@@ -1,10 +1,10 @@
 # Sistema de Chamados de Suporte
 
-MVP de um sistema interno de chamados técnicos, desenvolvido como atividade final de Desenvolvimento Full Stack. Funcionários abrem e acompanham chamados; administradores atendem a fila, alteram o status e registram a resposta.
+MVP de um sistema interno de chamados técnicos, desenvolvido como atividade final de Desenvolvimento Full Stack. Funcionários abrem e acompanham chamados; administradores atendem a fila, avançam a situação e registram a resposta.
 
 O projeto usa PHP 8 com MySQL/MariaDB, sem framework, com PDO e prepared statements.
 
-> **Estado atual:** a fundação (B0–B2) está implementada — configuração, conexão PDO, banco, cadastro de funcionário, validação, CSRF e sessão. **Login, logout, painéis e CRUD de chamados (B3–B8) ainda não estão implementados.** Veja [Estado do desenvolvimento](#estado-do-desenvolvimento).
+> **Estado atual:** MVP completo (B0–B8). Cadastro, login, logout, painéis, CRUD de chamados, fila administrativa e indicadores estão implementados. Os 12 testes do checklist do professor foram executados e aprovados — veja [TESTES.md](TESTES.md).
 
 ## Stack
 
@@ -19,16 +19,28 @@ O projeto usa PHP 8 com MySQL/MariaDB, sem framework, com PDO e prepared stateme
 ## Estrutura
 
 ```text
-app/            bootstrap, configuração, PDO, helpers, sessão, CSRF e validação
-public/         document root: index.php, register.php e login.php
-views/          layout e telas (auth, partials)
+app/            bootstrap, configuração, PDO, helpers, sessão, CSRF, validação e domínio
+  auth.php        identidade, guards e ciclo de vida da sessão
+  tickets.php     consultas e regras dos chamados
+  security.php    limite de tentativas de login/cadastro
+public/         document root
+  index.php       redireciona conforme a sessão
+  register.php    cadastro de funcionário
+  login.php       autenticação
+  logout.php      encerramento de sessão (POST)
+  dashboard.php   painel do funcionário
+  tickets/        criar, ver, editar e excluir chamados
+  admin/          fila, atendimento, atualização e exclusão administrativa
+  assets/         CSS e JS estáticos
+views/          layout, autenticação, painéis, chamados e parciais
 database/       schema.sql, seed.sql, seed.php e README do banco
 storage/logs/   logs da aplicação (fora do controle de versão)
+tests/          teste de fumaça automatizado
 ```
 
 ## Requisitos
 
-- PHP 8.1+ com a extensão `pdo_mysql`.
+- PHP 8.1+ com as extensões `pdo_mysql`, `mbstring` e `curl` (esta última apenas para o teste automatizado).
 - MySQL 8.0+ ou MariaDB 10.4+.
 - XAMPP, Apache/Nginx ou o servidor embutido do PHP.
 - Cliente `mysql`, MySQL Workbench ou phpMyAdmin para carregar o banco.
@@ -74,6 +86,8 @@ Ajuste `app/config.php` ou defina as variáveis de ambiente:
 
 O `app/config.php` é ignorado pelo Git e não deve ser versionado.
 
+Em produção, use um usuário de banco dedicado com privilégio mínimo; o padrão `root` sem senha existe apenas para o XAMPP local.
+
 ### 3. Execução
 
 O document root **deve** ser a pasta `public/`:
@@ -84,7 +98,7 @@ O document root **deve** ser a pasta `public/`:
 
 Acesse `http://127.0.0.1:8000`.
 
-> **Importante:** não aponte o servidor para a raiz do projeto. Isso expõe `app/config.php`, `database/`, `views/` e `storage/logs/`. Veja o achado C1 em [SEGURANCA.md](SEGURANCA.md).
+> **Importante:** não aponte o servidor para a raiz do projeto. Isso expõe `app/config.php`, `database/`, `views/` e `storage/logs/`. As pastas sensíveis têm `.htaccess` de bloqueio como segunda barreira, mas a configuração correta é `public/`. Veja o achado C1 em [SEGURANCA.md](SEGURANCA.md).
 
 ## Contas de teste
 
@@ -98,31 +112,68 @@ Dados fictícios criados pelo seed:
 
 > Senhas apenas para demonstração local. Não reutilize em produção e não execute o seed em ambiente real.
 
-## Rotas atuais
+## Rotas e permissões
 
-| Método | Rota | Situação |
-|---|---|---|
-| GET | `/` | Redireciona para `/login.php` (ou para o painel, se houver sessão) |
-| GET/POST | `/register.php` | Cadastro público de funcionário (implementado) |
-| GET | `/login.php` | Página informativa; a autenticação ainda não foi implementada |
+| Método | Rota | Acesso | Responsabilidade |
+|---|---|---|---|
+| GET | `/` | Público | Redireciona para login ou painel conforme a sessão |
+| GET/POST | `/register.php` | Visitante | Cadastro público; perfil sempre funcionário |
+| GET/POST | `/login.php` | Visitante | Autenticação e redirecionamento por perfil |
+| POST | `/logout.php` | Autenticado | Encerra a sessão (com CSRF) |
+| GET | `/dashboard.php` | Funcionário | Indicadores e chamados do próprio usuário |
+| GET/POST | `/tickets/create.php` | Funcionário | Abrir chamado |
+| GET | `/tickets/show.php?id=` | Funcionário (dono) | Detalhe do próprio chamado |
+| GET/POST | `/tickets/edit.php?id=` | Funcionário (dono, pendente) | Editar chamado |
+| POST | `/tickets/delete.php` | Funcionário (dono, pendente) | Excluir chamado |
+| GET | `/admin/dashboard.php` | Administrador | Todos os chamados e indicadores globais |
+| GET | `/admin/ticket.php?id=` | Administrador | Detalhe, situação e resposta |
+| POST | `/admin/update.php` | Administrador | Alterar situação e/ou resposta |
+| POST | `/admin/delete.php` | Administrador | Excluir qualquer chamado |
 
-As rotas de painel, chamados e administração estão planejadas em [PLANEJAMENTO.md](PLANEJAMENTO.md).
+## Regras de negócio
+
+- Todo chamado nasce `pendente`, sem resposta, com o autor definido pela sessão.
+- O funcionário só vê, edita e exclui os próprios chamados, e apenas enquanto estão `pendentes`.
+- Depois que o atendimento começa, o chamado fica somente para consulta do autor.
+- O administrador vê todos os chamados e responde.
+- A situação avança uma etapa por vez: `pendente → em_atendimento → resolvido`. Retroceder ou pular etapa é rejeitado.
+- A resposta é opcional e pode ser gravada sem alterar a situação.
+- As mutações do funcionário incluem `user_id` e `status` no `WHERE`; a atualização do administrador usa transação com `SELECT ... FOR UPDATE`.
 
 ## Segurança
 
-Controles já implementados:
+Controles implementados:
 
-- Senhas com `password_hash()` (bcrypt, custo 12); nenhuma senha em texto puro.
-- PDO com prepared statements e `EMULATE_PREPARES=false`.
+- Senhas com `password_hash()` (bcrypt, custo 12) e verificação com `password_verify()`; rehash automático quando necessário.
+- Política mínima de senha: 8 a 72 bytes, com ao menos uma letra e um número.
+- PDO com prepared statements e `EMULATE_PREPARES=false`; nenhuma interpolação de entrada em SQL.
 - Escape de saída centralizado com `e()`.
-- CSRF com token de 32 bytes e `hash_equals()` no cadastro.
-- Validação obrigatória no servidor para nome, e-mail, senha e confirmação.
-- Perfil sempre definido como `funcionario` no cadastro público; campos forjados são ignorados.
-- Sessão com `use_strict_mode`, `use_only_cookies`, `HttpOnly` e `SameSite=Lax`.
+- CSRF com token de 32 bytes, `hash_equals()`, rotação no login e verificação em todo POST.
+- Sessão com `use_strict_mode`, `use_only_cookies`, `HttpOnly`, `SameSite=Lax`, `Secure` sob HTTPS, regeneração de ID no login, timeout de 30 min por inatividade e 8 h absoluto.
+- Guards centralizados: `require_login`, `require_employee` e `require_admin`.
+- Perfil sempre recarregado do banco; nunca vem de campo, cookie ou sessão.
+- Escopo por autor nas consultas; ID de terceiro responde `404`.
+- Limite de tentativas de login (5 por e-mail/IP e 20 por IP em 15 min) e de cadastro (5 por IP em 10 min).
 - Cabeçalhos CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy` e `Permissions-Policy`.
 - Erros internos genéricos para o usuário; detalhes somente no log.
 
-Pendências e achados da auditoria estão em [SEGURANCA.md](SEGURANCA.md). Resultados dos testes estão em [TESTES.md](TESTES.md).
+Pendências e riscos aceitos estão em [SEGURANCA.md](SEGURANCA.md). Resultados dos testes estão em [TESTES.md](TESTES.md).
+
+## Testes
+
+### Automatizado
+
+Com o banco populado e o servidor em execução:
+
+```powershell
+& 'C:\xampp\php\php.exe' tests/smoke.php
+```
+
+O script percorre login, autorização, IDOR, CSRF, XSS, SQL Injection, CRUD, fluxo de situação, logout e cabeçalhos. Ele limpa os dados que cria; para voltar ao estado original, recrie o banco e rode o seed.
+
+### Manual
+
+O checklist completo dos 12 testes do professor está em [TESTES.md](TESTES.md), com pré-condição, operação, resultado esperado e evidência.
 
 ## Estado do desenvolvimento
 
@@ -131,23 +182,21 @@ Pendências e achados da auditoria estão em [SEGURANCA.md](SEGURANCA.md). Resul
 | B0 | Bootstrap, configuração, PDO, helpers, CSRF, sessão, layout e CSS | Concluído |
 | B1 | Esquema do banco, seed SQL/PHP e documentação | Concluído |
 | B2 | Cadastro de funcionário com validação e hash | Concluído |
-| B3 | Login, logout, regeneração de sessão e expiração | Pendente |
-| B4 | Painel do funcionário e proteção das páginas privadas | Pendente |
-| B5 | CRUD de chamados com autoria e status | Pendente |
-| B6 | Painel e fila do administrador | Pendente |
-| B7 | Indicadores, auditoria de ações e hardening | Pendente |
-| B8 | Testes finais, documentação e entrega | Pendente |
-
-Enquanto a B3–B8 não for concluída, os testes 1, 2, 4, 6, 7, 11 e 12 do checklist do professor não podem ser executados. Veja [TESTES.md](TESTES.md).
+| B3 | Login, logout, regeneração de sessão e expiração | Concluído |
+| B4 | Painel do funcionário e proteção das páginas privadas | Concluído |
+| B5 | CRUD de chamados com autoria e status | Concluído |
+| B6 | Painel e fila do administrador | Concluído |
+| B7 | Indicadores, resposta do suporte e exclusão administrativa | Concluído |
+| B8 | Testes finais, documentação e entrega | Concluído |
 
 ## Documentação
 
 - [PLANEJAMENTO.md](PLANEJAMENTO.md) — visão, requisitos, arquitetura, modelagem e backlog.
 - [SEGURANCA.md](SEGURANCA.md) — controles, justificativas, auditoria e pendências.
-- [TESTES.md](TESTES.md) — resultados dos testes executados e testes pendentes.
+- [TESTES.md](TESTES.md) — os 12 testes executados e evidências.
 - [PROMPTS.md](PROMPTS.md) — principais prompts utilizados no desenvolvimento.
 - [database/README.md](database/README.md) — execução do banco, contas de teste e verificação.
 
 ## Uso acadêmico
 
-Projeto acadêmico com dados fictícios. Antes de qualquer uso real, aplique as correções e o checklist de implantação descritos em [SEGURANCA.md](SEGURANCA.md).
+Projeto acadêmico com dados fictícios. Antes de qualquer uso real, aplique o checklist de implantação descrito em [SEGURANCA.md](SEGURANCA.md).
